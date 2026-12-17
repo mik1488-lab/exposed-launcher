@@ -37,6 +37,7 @@ class MinecraftLauncher:
         nickname = self.validate_offline_username(nickname)
         options = minecraft_launcher_lib.utils.generate_test_options()
         options["username"] = nickname
+        options["disableMultiplayer"] = True
         return self._launch(version, options)
 
     def launch_microsoft(self, version, account_data):
