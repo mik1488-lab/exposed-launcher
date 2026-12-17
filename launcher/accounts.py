@@ -7,13 +7,13 @@ import keyring
 import minecraft_launcher_lib
 
 
-SERVICE_NAME = "EXPOSED-LAUNCHER"
+SERVICE_NAME = "MELIODAS-LAUNCHER"
 DEFAULT_REDIRECT_URI = "http://localhost:8765/callback"
 
 
 def account_store_path():
     root = Path(os.environ.get("APPDATA", Path.home() / ".config"))
-    directory = root / "EXPOSED-LAUNCHER"
+    directory = root / "MELIODAS-LAUNCHER"
     directory.mkdir(parents=True, exist_ok=True)
     return directory / "accounts.json"
 
@@ -39,7 +39,6 @@ def _save_accounts(accounts):
 
 
 def microsoft_login(client_id, redirect_uri=DEFAULT_REDIRECT_URI):
-    """Secure Microsoft OAuth login. User pastes the redirect URL after browser sign-in."""
     if not client_id or not client_id.strip():
         raise ValueError("Сначала укажите Microsoft Client ID в config/microsoft.json.")
 
@@ -66,14 +65,8 @@ def microsoft_login(client_id, redirect_uri=DEFAULT_REDIRECT_URI):
 
     account_id = login_data["id"]
     keyring.set_password(SERVICE_NAME, account_id, login_data["refresh_token"])
-
-    accounts = load_accounts()
-    accounts = [item for item in accounts if item.get("id") != account_id]
-    accounts.append({
-        "id": account_id,
-        "name": login_data["name"],
-        "type": "microsoft",
-    })
+    accounts = [item for item in load_accounts() if item.get("id") != account_id]
+    accounts.append({"id": account_id, "name": login_data["name"], "type": "microsoft"})
     _save_accounts(accounts)
     return login_data
 
