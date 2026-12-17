@@ -135,6 +135,9 @@ class ExposedLauncher(QMainWindow):
         form.addWidget(self.guard)
 
         mods_row = QHBoxLayout()
+        scan_button = QPushButton("Проверить моды")
+        scan_button.clicked.connect(self.scan_mods)
+        mods_row.addWidget(scan_button)
         approve_button = QPushButton("Разрешить мод (.jar)")
         approve_button.clicked.connect(lambda: self.add_mod_to_policy("approved"))
         block_button = QPushButton("Запретить мод (.jar)")
@@ -217,6 +220,25 @@ class ExposedLauncher(QMainWindow):
             self.status.setText(f'Аккаунт {data["name"]} добавлен.')
         except Exception as error:
             self.status.setText(f"Ошибка Microsoft-входа: {error}")
+
+    def scan_mods(self):
+        try:
+            results = ExposedGuard(MOD_MANIFEST).scan_mods(GAME_DIR / "mods")
+            approved = sum(state == "APPROVED" for _, state in results)
+            blocked = sum(state == "BLOCKED" for _, state in results)
+            unknown = sum(state == "UNREVIEWED" for _, state in results)
+            if blocked or unknown:
+                self.guard.setText("EXPOSED GUARD: ПРОВЕРКА НЕ ПРОЙДЕНА")
+                self.status.setText(
+                    f"Моды: {approved} разрешено, {blocked} запрещено, "
+                    f"{unknown} не проверено."
+                )
+            else:
+                self.guard.setText("EXPOSED GUARD: OK")
+                self.status.setText(f"Проверено модов: {approved}.")
+        except Exception as error:
+            self.guard.setText("EXPOSED GUARD: ОШИБКА")
+            self.status.setText(f"Ошибка проверки: {error}")
 
     def add_mod_to_policy(self, status):
         path, _ = QFileDialog.getOpenFileName(
