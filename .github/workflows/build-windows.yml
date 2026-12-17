@@ -31,12 +31,13 @@ jobs:
           pip install pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build launcher
+      - name: Build launcher (trimmed Qt bundle)
         run: |
-          pyinstaller --noconfirm --clean --windowed --name MELIODAS-LAUNCHER --collect-all PySide6 --collect-all minecraft_launcher_lib --collect-all keyring --add-data "config;config" main.py
-      - name: Package launcher archive
+          pyinstaller --noconfirm --clean --windowed --name MELIODAS-LAUNCHER --collect-all minecraft_launcher_lib --collect-all keyring --exclude-module PySide6.Qt3DCore --exclude-module PySide6.Qt3DRender --exclude-module PySide6.Qt3DInput --exclude-module PySide6.Qt3DExtras --exclude-module PySide6.QtCharts --exclude-module PySide6.QtDataVisualization --exclude-module PySide6.QtDesigner --exclude-module PySide6.QtHelp --exclude-module PySide6.QtLocation --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtMultimediaWidgets --exclude-module PySide6.QtNetworkAuth --exclude-module PySide6.QtPdf --exclude-module PySide6.QtPdfWidgets --exclude-module PySide6.QtPositioning --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQuick3D --exclude-module PySide6.QtRemoteObjects --exclude-module PySide6.QtScxml --exclude-module PySide6.QtSensors --exclude-module PySide6.QtSerialPort --exclude-module PySide6.QtSpatialAudio --exclude-module PySide6.QtSql --exclude-module PySide6.QtSvg --exclude-module PySide6.QtTest --exclude-module PySide6.QtTextToSpeech --exclude-module PySide6.QtWebChannel --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebSockets --exclude-module PySide6.QtXml --add-data "config;config" main.py
+      - name: Package launcher archive (maximum deflate)
+        shell: pwsh
         run: |
-          Compress-Archive -Path dist/MELIODAS-LAUNCHER/* -DestinationPath dist/MELIODAS-LAUNCHER-Windows.zip -Force
+          python -c "import zipfile,pathlib; root=pathlib.Path('dist/MELIODAS-LAUNCHER'); z=zipfile.ZipFile('dist/MELIODAS-LAUNCHER-Windows.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(p,p.relative_to(root)) for p in root.rglob('*') if p.is_file()]; z.close()"
       - name: Build web installer
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed --name MELIODAS-LAUNCHER-Setup installer/installer.py
