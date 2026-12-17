@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -20,7 +21,7 @@ GAME_DIR = BASE_DIR / "game"
 CONFIG_DIR = BASE_DIR / "config"
 MOD_MANIFEST = CONFIG_DIR / "approved_mods.json"
 MICROSOFT_CONFIG = CONFIG_DIR / "microsoft.json"
-FOLDER_LOCK_CONFIG = CONFIG_DIR / "folder_lock.json"
+FOLDER_LOCK_CONFIG = Path(os.environ.get("APPDATA", Path.home() / ".config")) / "MELIODAS-LAUNCHER" / "folder_lock.json"
 
 
 class MeliodasLauncher(QMainWindow):
