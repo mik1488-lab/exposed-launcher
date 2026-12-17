@@ -3,10 +3,8 @@ import json
 from pathlib import Path
 
 
-class ExposedGuard:
-    """SHA-256 based mod policy. Unknown files are never silently trusted."""
-
-    STATUSES = {"approved", "blocked"}
+class MeliodasShield:
+    """Fail-closed SHA-256 mod allowlist. Users cannot approve arbitrary JARs."""
 
     def __init__(self, manifest_path):
         self.manifest_path = Path(manifest_path)
@@ -25,40 +23,14 @@ class ExposedGuard:
         try:
             data = json.loads(self.manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
-            raise ValueError(f"Не удалось прочитать список модов: {error}") from error
+            raise ValueError(f"Не удалось прочитать каталог модов: {error}") from error
         if not isinstance(data, dict):
-            raise ValueError("Файл политики модов должен содержать JSON-объект.")
-        if "approved" not in data and "blocked" not in data:
-            data = {"approved": {}, "blocked": {}}
-        data.setdefault("approved", {})
-        data.setdefault("blocked", {})
-        for key in self.STATUSES:
-            if not isinstance(data[key], dict):
-                raise ValueError(f"Раздел '{key}' должен быть JSON-объектом.")
-        return data
-
-    def save_manifest(self, manifest):
-        self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = self.manifest_path.with_suffix(self.manifest_path.suffix + ".tmp")
-        temporary.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        temporary.replace(self.manifest_path)
-
-    def add_mod(self, file_path, status, reason=""):
-        if status not in self.STATUSES:
-            raise ValueError("Статус должен быть 'approved' или 'blocked'.")
-        path = Path(file_path)
-        if path.suffix.lower() != ".jar" or not path.is_file() or path.is_symlink():
-            raise ValueError("Выберите обычный файл мода с расширением .jar.")
-        digest = self.calculate_hash(path)
-        manifest = self.load_manifest()
-        other = "blocked" if status == "approved" else "approved"
-        manifest[other].pop(digest, None)
-        manifest[status][digest] = {"filename": path.name, "reason": reason.strip()}
-        self.save_manifest(manifest)
-        return digest
+            raise ValueError("Каталог модов повреждён.")
+        approved = data.get("approved", {})
+        blocked = data.get("blocked", {})
+        if not isinstance(approved, dict) or not isinstance(blocked, dict):
+            raise ValueError("Каталог модов имеет неверный формат.")
+        return {"approved": approved, "blocked": blocked}
 
     def check_mod(self, file_path):
         path = Path(file_path)
@@ -76,8 +48,18 @@ class ExposedGuard:
         directory = Path(mods_directory)
         if not directory.exists():
             return []
-        return [
-            (path, self.check_mod(path))
-            for path in sorted(directory.glob("*.jar"), key=lambda item: item.name.lower())
-            if path.is_file()
-        ]
+        if not directory.is_dir() or directory.is_symlink():
+            raise ValueError("Папка mods имеет недопустимый тип.")
+        results = []
+        for path in sorted(directory.iterdir(), key=lambda item: item.name.lower()):
+            if path.is_symlink() or not path.is_file():
+                results.append((path, "BLOCKED"))
+            elif path.suffix.lower() == ".jar":
+                results.append((path, self.check_mod(path)))
+            else:
+                results.append((path, "BLOCKED"))
+        return results
+
+
+# Backwards-compatible import for older internal code.
+ExposedGuard = MeliodasShield
