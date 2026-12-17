@@ -3,47 +3,62 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from launcher.integrity import ExposedGuard
+from launcher.folder_lock import FolderLock
+from launcher.integrity import MeliodasShield
 from launcher.versions import discover_installed_versions
 
 
+class FolderLockTests(unittest.TestCase):
+    def test_password_verification(self):
+        with tempfile.TemporaryDirectory() as temp:
+            lock = FolderLock(Path(temp) / "folder_lock.json")
+            self.assertFalse(lock.is_configured())
+            lock.set_password("correct-horse-123")
+            self.assertTrue(lock.is_configured())
+            self.assertTrue(lock.verify("correct-horse-123"))
+            self.assertFalse(lock.verify("wrong-password"))
+
+
 class ModGuardTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        self.manifest = self.root / "approved_mods.json"
-        self.jar = self.root / "sample.jar"
-        self.jar.write_bytes(b"sample mod bytes")
-        self.guard = ExposedGuard(self.manifest)
+    def test_unknown_mod_is_not_trusted_and_cannot_be_locally_approved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            jar = root / "sample.jar"
+            jar.write_bytes(b"sample mod bytes")
+            shield = MeliodasShield(root / "approved_mods.json")
+            self.assertEqual(shield.check_mod(jar), "UNREVIEWED")
+            self.assertFalse(hasattr(shield, "add_mod"))
 
-    def tearDown(self):
-        self.temp.cleanup()
-
-    def test_unknown_mod_is_unreviewed(self):
-        self.assertEqual(self.guard.check_mod(self.jar), "UNREVIEWED")
-
-    def test_approved_mod_is_approved(self):
-        self.guard.add_mod(self.jar, "approved")
-        self.assertEqual(self.guard.check_mod(self.jar), "APPROVED")
-
-    def test_blocked_mod_is_blocked(self):
-        self.guard.add_mod(self.jar, "blocked", "test")
-        self.assertEqual(self.guard.check_mod(self.jar), "BLOCKED")
+    def test_trusted_hash_is_approved(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            jar = root / "sample.jar"
+            jar.write_bytes(b"sample mod bytes")
+            shield = MeliodasShield(root / "approved_mods.json")
+            digest = shield.calculate_hash(jar)
+            shield.manifest_path.write_text(
+                json.dumps({"approved": {digest: {"name": "sample"}}, "blocked": {}}),
+                encoding="utf-8",
+            )
+            self.assertEqual(shield.check_mod(jar), "APPROVED")
 
     def test_changed_file_becomes_unreviewed(self):
-        self.guard.add_mod(self.jar, "approved")
-        self.jar.write_bytes(b"changed mod bytes")
-        self.assertEqual(self.guard.check_mod(self.jar), "UNREVIEWED")
-
-    def test_policy_is_hash_based_not_filename_based(self):
-        self.guard.add_mod(self.jar, "approved")
-        renamed = self.root / "renamed.jar"
-        renamed.write_bytes(self.jar.read_bytes())
-        self.assertEqual(self.guard.check_mod(renamed), "APPROVED")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            jar = root / "sample.jar"
+            jar.write_bytes(b"sample mod bytes")
+            shield = MeliodasShield(root / "approved_mods.json")
+            digest = shield.calculate_hash(jar)
+            shield.manifest_path.write_text(
+                json.dumps({"approved": {digest: {}}, "blocked": {}}),
+                encoding="utf-8",
+            )
+            jar.write_bytes(b"changed mod bytes")
+            self.assertEqual(shield.check_mod(jar), "UNREVIEWED")
 
 
 class InstalledVersionTests(unittest.TestCase):
-    def test_discovers_profile_from_versions_folder(self):
+    def test_custom_profile_is_ignored(self):
         with tempfile.TemporaryDirectory() as temp:
             versions = Path(temp) / "versions" / "my-profile"
             versions.mkdir(parents=True)
@@ -51,8 +66,19 @@ class InstalledVersionTests(unittest.TestCase):
                 json.dumps({"id": "my-profile", "type": "release"}),
                 encoding="utf-8",
             )
-            found = discover_installed_versions(temp)
-            self.assertEqual([item["id"] for item in found], ["my-profile"])
+            found = discover_installed_versions(temp, {"1.21.11"})
+            self.assertEqual(found, [])
+
+    def test_only_official_id_with_release_metadata_is_discovered(self):
+        with tempfile.TemporaryDirectory() as temp:
+            versions = Path(temp) / "versions" / "1.21.11"
+            versions.mkdir(parents=True)
+            (versions / "1.21.11.json").write_text(
+                json.dumps({"id": "1.21.11", "type": "release"}),
+                encoding="utf-8",
+            )
+            found = discover_installed_versions(temp, {"1.21.11"})
+            self.assertEqual([item["id"] for item in found], ["1.21.11"])
 
 
 if __name__ == "__main__":
