@@ -28,7 +28,6 @@ class ExposedGuard:
             raise ValueError(f"Не удалось прочитать список модов: {error}") from error
         if not isinstance(data, dict):
             raise ValueError("Файл политики модов должен содержать JSON-объект.")
-        # Migrate the previous filename -> hash format.
         if "approved" not in data and "blocked" not in data:
             data = {"approved": {}, "blocked": {}}
         data.setdefault("approved", {})
@@ -42,7 +41,7 @@ class ExposedGuard:
         self.manifest_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.manifest_path.with_suffix(self.manifest_path.suffix + ".tmp")
         temporary.write_text(
-            json.dumps(manifest, ensure_ascii=False, indent=2) + "\\n",
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
         )
         temporary.replace(self.manifest_path)
