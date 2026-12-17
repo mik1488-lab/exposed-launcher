@@ -5,9 +5,14 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*"
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -26,11 +31,27 @@ jobs:
           pip install pyinstaller
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
-      - name: Build EXE
+      - name: Build launcher
         run: |
           pyinstaller --noconfirm --clean --windowed --name MELIODAS-LAUNCHER --collect-all PySide6 --collect-all minecraft_launcher_lib --collect-all keyring --add-data "config;config" main.py
-      - name: Upload EXE
+      - name: Package launcher archive
+        run: |
+          Compress-Archive -Path dist/MELIODAS-LAUNCHER/* -DestinationPath dist/MELIODAS-LAUNCHER-Windows.zip -Force
+      - name: Build web installer
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name MELIODAS-LAUNCHER-Setup installer/installer.py
+      - name: Upload downloadables
         uses: actions/upload-artifact@v4
         with:
-          name: MELIODAS-LAUNCHER-Windows
-          path: dist/MELIODAS-LAUNCHER/
+          name: MELIODAS-LAUNCHER-Downloads
+          path: |
+            dist/MELIODAS-LAUNCHER-Setup.exe
+            dist/MELIODAS-LAUNCHER-Windows.zip
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/MELIODAS-LAUNCHER-Setup.exe
+            dist/MELIODAS-LAUNCHER-Windows.zip
+          generate_release_notes: true
