@@ -1,9 +1,11 @@
-
 name: Build EXPOSED LAUNCHER
 
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+  pull_request:
     branches:
       - main
 
@@ -26,9 +28,12 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
       - name: Build EXE
         run: |
-          pyinstaller --noconfirm --clean --windowed --name EXPOSED-LAUNCHER --collect-all PySide6 --collect-all minecraft_launcher_lib --add-data "config;config" main.py
+          pyinstaller --noconfirm --clean --windowed --name EXPOSED-LAUNCHER --collect-all PySide6 --collect-all minecraft_launcher_lib --collect-all keyring --add-data "config;config" main.py
 
       - name: Upload EXE
         uses: actions/upload-artifact@v4
