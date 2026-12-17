@@ -6,7 +6,8 @@ from pathlib import Path
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QFrame, QInputDialog, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QHBoxLayout,
+    QStackedWidget, QWidget,
 )
 
 from launcher.accounts import get_saved_account, load_accounts, microsoft_login
@@ -48,84 +49,180 @@ class MeliodasLauncher(QMainWindow):
 
         root = QWidget()
         self.setCentralWidget(root)
-        layout = QVBoxLayout(root)
-        layout.setContentsMargins(30, 24, 30, 24)
-        layout.setSpacing(13)
+        shell = QHBoxLayout(root)
+        shell.setContentsMargins(18, 18, 18, 18)
+        shell.setSpacing(16)
 
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(205)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(16, 22, 16, 18)
+        side.setSpacing(10)
         logo = QLabel("MELIODAS")
         logo.setObjectName("logo")
         subtitle = QLabel("MINECRAFT LAUNCHER")
         subtitle.setObjectName("subtitle")
-        layout.addWidget(logo)
-        layout.addWidget(subtitle)
+        side.addWidget(logo)
+        side.addWidget(subtitle)
+        side.addSpacing(24)
 
-        panel = QFrame()
-        panel.setObjectName("panel")
-        form = QVBoxLayout(panel)
+        self.pages = QStackedWidget()
+        self.page_buttons = []
+        for label, index in [("Главная", 0), ("Версии", 1), ("Аккаунты", 2), ("Настройки", 3)]:
+            button = QPushButton(label)
+            button.setObjectName("nav")
+            button.setCheckable(True)
+            button.clicked.connect(lambda checked=False, i=index: self.navigate(i))
+            side.addWidget(button)
+            self.page_buttons.append(button)
+        side.addStretch(1)
+        side_note = QLabel("MELIODAS SHIELD\nЗащита и проверка файлов")
+        side_note.setObjectName("sideNote")
+        side.addWidget(side_note)
+        shell.addWidget(sidebar)
+        shell.addWidget(self.pages, 1)
+
+        home = QWidget()
+        home_layout = QVBoxLayout(home)
+        home_layout.setContentsMargins(18, 12, 18, 12)
+        home_layout.setSpacing(16)
+        welcome = QLabel("Добро пожаловать")
+        welcome.setObjectName("pageTitle")
+        home_layout.addWidget(welcome)
+        intro = QLabel("Выбери официальную версию Minecraft и нажми «Играть».")
+        intro.setObjectName("subtitle")
+        home_layout.addWidget(intro)
+
+        play_panel = QFrame()
+        play_panel.setObjectName("panel")
+        play_layout = QVBoxLayout(play_panel)
+        play_layout.setContentsMargins(24, 24, 24, 24)
+        play_layout.setSpacing(13)
+        play_layout.addWidget(QLabel("ВЫБОР ВЕРСИИ"))
+        self.version = QComboBox()
+        self.version.setEditable(False)
+        play_layout.addWidget(self.version)
+        self.play = QPushButton("ИГРАТЬ")
+        self.play.setObjectName("play")
+        self.play.clicked.connect(self.start_game)
+        play_layout.addWidget(self.play)
+        home_layout.addWidget(play_panel)
+        home_layout.addStretch(1)
+        self.status = QLabel("Добро пожаловать в Meliodas Launcher")
+        self.status.setObjectName("status")
+        self.status.setWordWrap(True)
+        home_layout.addWidget(self.status)
+        self.pages.addWidget(home)
+
+        versions_page = QWidget()
+        versions_layout = QVBoxLayout(versions_page)
+        versions_layout.setContentsMargins(18, 12, 18, 12)
+        versions_layout.setSpacing(14)
+        versions_title = QLabel("Версии Minecraft")
+        versions_title.setObjectName("pageTitle")
+        versions_layout.addWidget(versions_title)
+        versions_info = QLabel("Список загружается из официального манифеста Mojang.\nПользовательские профили и неподтверждённые версии не добавляются.")
+        versions_info.setObjectName("subtitle")
+        versions_info.setWordWrap(True)
+        versions_layout.addWidget(versions_info)
+        self.refresh_versions_button = QPushButton("Обновить список официальных версий")
+        self.refresh_versions_button.clicked.connect(self.refresh_versions)
+        versions_layout.addWidget(self.refresh_versions_button)
+        versions_layout.addStretch(1)
+        self.pages.addWidget(versions_page)
+
+        accounts_page = QWidget()
+        accounts_layout = QVBoxLayout(accounts_page)
+        accounts_layout.setContentsMargins(18, 12, 18, 12)
+        accounts_layout.setSpacing(12)
+        accounts_title = QLabel("Аккаунты")
+        accounts_title.setObjectName("pageTitle")
+        accounts_layout.addWidget(accounts_title)
+        account_panel = QFrame()
+        account_panel.setObjectName("panel")
+        form = QVBoxLayout(account_panel)
         form.setContentsMargins(22, 20, 22, 20)
         form.setSpacing(10)
-        heading = QLabel("Настройки игры")
-        heading.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
-        form.addWidget(heading)
-
         form.addWidget(QLabel("Тип аккаунта"))
         self.account_type = QComboBox()
         self.account_type.addItems(["Офлайн-аккаунт (одиночная игра)", "Microsoft (лицензия)"])
         self.account_type.currentTextChanged.connect(self.on_account_type_changed)
         form.addWidget(self.account_type)
-
         form.addWidget(QLabel("Ник игрока"))
         self.nickname = QLineEdit()
         self.nickname.setPlaceholderText("3–16 символов: латиница, цифры, _")
         form.addWidget(self.nickname)
-
         self.accounts = QComboBox()
+        form.addWidget(self.accounts)
         self.login_button = QPushButton("Добавить Microsoft")
         self.login_button.clicked.connect(self.add_microsoft_account)
-        form.addWidget(self.accounts)
         form.addWidget(self.login_button)
+        accounts_layout.addWidget(account_panel)
+        accounts_layout.addStretch(1)
+        self.pages.addWidget(accounts_page)
 
-        form.addWidget(QLabel("Официальная версия Minecraft"))
-        self.version = QComboBox()
-        self.version.setEditable(False)
-        form.addWidget(self.version)
-
-        self.refresh_versions_button = QPushButton("Обновить список официальных версий")
-        self.refresh_versions_button.clicked.connect(self.refresh_versions)
-        form.addWidget(self.refresh_versions_button)
-
-        self.lock_status = QLabel("MELIODAS FOLDER LOCK: ЗАБЛОКИРОВАНО")
-        self.lock_status.setStyleSheet("color: #fbbf24; font-weight: bold;")
-        form.addWidget(self.lock_status)
-        self.unlock_button = QPushButton("Разблокировать папку versions")
+        settings_page = QWidget()
+        settings_layout = QVBoxLayout(settings_page)
+        settings_layout.setContentsMargins(18, 12, 18, 12)
+        settings_layout.setSpacing(12)
+        settings_title = QLabel("Настройки и защита")
+        settings_title.setObjectName("pageTitle")
+        settings_layout.addWidget(settings_title)
+        security_panel = QFrame()
+        security_panel.setObjectName("panel")
+        security_layout = QVBoxLayout(security_panel)
+        security_layout.setContentsMargins(22, 20, 22, 20)
+        security_layout.setSpacing(12)
+        self.lock_status = QLabel("FOLDER LOCK: пароль не настроен")
+        self.lock_status.setObjectName("status")
+        security_layout.addWidget(self.lock_status)
+        self.unlock_button = QPushButton("Настроить / разблокировать Folder Lock")
         self.unlock_button.clicked.connect(self.unlock_versions)
-        form.addWidget(self.unlock_button)
-
+        security_layout.addWidget(self.unlock_button)
         self.guard = QLabel("MELIODAS SHIELD: ОЖИДАЕТ ПРОВЕРКИ")
-        self.guard.setStyleSheet("color: #fbbf24; font-weight: bold;")
-        form.addWidget(self.guard)
+        self.guard.setObjectName("status")
+        security_layout.addWidget(self.guard)
         scan_button = QPushButton("Проверить моды")
         scan_button.clicked.connect(self.scan_mods)
-        form.addWidget(scan_button)
+        security_layout.addWidget(scan_button)
+        settings_layout.addWidget(security_panel)
+        settings_layout.addStretch(1)
+        self.pages.addWidget(settings_page)
 
-        layout.addWidget(panel)
-        self.status = QLabel("Добро пожаловать в Meliodas Launcher")
-        self.status.setStyleSheet("color: #a78bfa;")
-        layout.addWidget(self.status)
-
-        self.play = QPushButton("ИГРАТЬ")
-        self.play.setObjectName("play")
-        self.play.clicked.connect(self.start_game)
-        layout.addWidget(self.play)
+        self.setStyleSheet("""
+            QMainWindow, QWidget { background-color: #0d0d15; color: #f4f0ff; font-family: Segoe UI; font-size: 13px; }
+            QFrame#sidebar { background: #151420; border: 1px solid #29243a; border-radius: 16px; }
+            QLabel#logo { color: #b77aff; font-size: 29px; font-weight: 900; letter-spacing: 1px; }
+            QLabel#subtitle { color: #9892a8; font-size: 12px; }
+            QLabel#pageTitle { color: #ffffff; font-size: 25px; font-weight: 700; }
+            QLabel#sideNote { color: #777187; font-size: 11px; }
+            QLabel#status { color: #bda2ff; font-weight: 600; }
+            QFrame#panel { background-color: #171622; border: 1px solid #302a43; border-radius: 15px; }
+            QComboBox, QLineEdit { background: #222031; border: 1px solid #48405e; border-radius: 9px; padding: 11px; color: white; min-height: 22px; }
+            QPushButton { background: #7138c8; border: 1px solid #8650df; border-radius: 9px; padding: 11px; color: white; font-size: 13px; font-weight: 650; }
+            QPushButton:hover { background: #8548df; }
+            QPushButton:disabled { background: #393443; color: #999; }
+            QPushButton#nav { background: transparent; border: 1px solid transparent; text-align: left; padding: 12px; color: #c5bfd3; }
+            QPushButton#nav:hover { background: #211c30; border-color: #3c3155; }
+            QPushButton#nav:checked { background: #302044; border-color: #7547ad; color: #ffffff; }
+            QPushButton#play { font-size: 20px; padding: 17px; background: #8b45e8; border: 1px solid #a86aff; }
+            QPushButton#play:hover { background: #9b5af2; }
+        """)
+        self.navigate(0)
 
         self.refresh_accounts()
         self.on_account_type_changed(self.account_type.currentText())
         self.refresh_versions()
-        self.ensure_folder_password()
+
+    def navigate(self, index):
+        self.pages.setCurrentIndex(index)
+        for i, button in enumerate(self.page_buttons):
+            button.setChecked(i == index)
 
     def ensure_folder_password(self):
         if self.folder_lock.is_configured():
-            self.status.setText("Папка versions защищена паролем. Разблокируйте её для запуска.")
+            self.status.setText("Folder Lock настроен. Он не мешает запуску Minecraft.")
             return
         password, ok = QInputDialog.getText(
             self, "Создать пароль Folder Lock",
@@ -133,7 +230,7 @@ class MeliodasLauncher(QMainWindow):
             QLineEdit.EchoMode.Password,
         )
         if not ok:
-            self.status.setText("Folder Lock не настроен. Версии заблокированы.")
+            self.status.setText("Folder Lock не настроен. Minecraft можно запускать без пароля.")
             return
         confirm, confirmed = QInputDialog.getText(
             self, "Подтвердите пароль", "Повторите пароль:",
@@ -163,7 +260,7 @@ class MeliodasLauncher(QMainWindow):
     def unlock_versions(self):
         if self.versions_unlocked:
             self.set_folder_lock_status(False)
-            self.status.setText("Доступ к управлению версиями заблокирован в лаунчере.")
+            self.status.setText("Folder Lock закрыт. Запуск Minecraft остаётся доступен.")
             return
         if not self.folder_lock.is_configured():
             self.ensure_folder_password()
@@ -176,7 +273,7 @@ class MeliodasLauncher(QMainWindow):
             return
         if self.folder_lock.verify(password):
             self.set_folder_lock_status(True)
-            self.status.setText("Папка versions разблокирована в лаунчере.")
+            self.status.setText("Folder Lock разблокирован.")
         else:
             QMessageBox.warning(self, "Meliodas Folder Lock", "Неверный пароль.")
 
@@ -264,12 +361,6 @@ class MeliodasLauncher(QMainWindow):
             self.status.setText(f"Ошибка проверки: {error}")
 
     def start_game(self):
-        if not self.versions_unlocked:
-            QMessageBox.information(
-                self, "Meliodas Folder Lock",
-                "Сначала разблокируйте папку versions паролем.",
-            )
-            return
         version = self.version.currentText().strip()
         if not version or version not in self.official_versions:
             self.status.setText("Можно запускать только версии из официального списка Mojang.")
