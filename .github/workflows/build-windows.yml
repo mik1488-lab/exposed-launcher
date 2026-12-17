@@ -1,37 +1,62 @@
-
-name: Build EXPOSED LAUNCHER
+name: Build MELIODAS LAUNCHER
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: windows-latest
-
     steps:
-      - name: Download project
+      - name: Checkout
         uses: actions/checkout@v4
-
       - name: Install Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller
-
-      - name: Build EXE
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Build launcher (trimmed Qt bundle)
+        shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --name EXPOSED-LAUNCHER --collect-all PySide6 --collect-all minecraft_launcher_lib --add-data "config;config" main.py
-
-      - name: Upload EXE
+          $launcherLibDir = python -c "import pathlib,minecraft_launcher_lib; print(pathlib.Path(minecraft_launcher_lib.__file__).parent)"
+          $versionFile = Join-Path $launcherLibDir "version.txt"
+          if (!(Test-Path $versionFile)) { throw "minecraft_launcher_lib/version.txt is missing from the installed package" }
+          pyinstaller --noconfirm --clean --windowed --name MELIODAS-LAUNCHER --collect-all minecraft_launcher_lib --add-data "$versionFile;minecraft_launcher_lib" --collect-all keyring --exclude-module PySide6.Qt3DCore --exclude-module PySide6.Qt3DRender --exclude-module PySide6.Qt3DInput --exclude-module PySide6.Qt3DExtras --exclude-module PySide6.QtCharts --exclude-module PySide6.QtDataVisualization --exclude-module PySide6.QtDesigner --exclude-module PySide6.QtHelp --exclude-module PySide6.QtLocation --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtMultimediaWidgets --exclude-module PySide6.QtNetworkAuth --exclude-module PySide6.QtPdf --exclude-module PySide6.QtPdfWidgets --exclude-module PySide6.QtPositioning --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick --exclude-module PySide6.QtQuick3D --exclude-module PySide6.QtRemoteObjects --exclude-module PySide6.QtScxml --exclude-module PySide6.QtSensors --exclude-module PySide6.QtSerialPort --exclude-module PySide6.QtSpatialAudio --exclude-module PySide6.QtSql --exclude-module PySide6.QtSvg --exclude-module PySide6.QtTest --exclude-module PySide6.QtTextToSpeech --exclude-module PySide6.QtWebChannel --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets --exclude-module PySide6.QtWebSockets --exclude-module PySide6.QtXml --add-data "config;config" main.py
+      - name: Package launcher archive (maximum deflate)
+        shell: pwsh
+        run: |
+          python -c "import zipfile,pathlib; root=pathlib.Path('dist/MELIODAS-LAUNCHER'); z=zipfile.ZipFile('dist/MELIODAS-LAUNCHER-Windows.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9); [z.write(p,p.relative_to(root)) for p in root.rglob('*') if p.is_file()]; z.close()"
+      - name: Build web installer
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name MELIODAS-LAUNCHER-Setup installer/installer.py
+      - name: Upload downloadables
         uses: actions/upload-artifact@v4
         with:
-          name: EXPOSED-LAUNCHER-Windows
-          path: dist/EXPOSED-LAUNCHER/
+          name: MELIODAS-LAUNCHER-Downloads
+          path: |
+            dist/MELIODAS-LAUNCHER-Setup.exe
+            dist/MELIODAS-LAUNCHER-Windows.zip
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/MELIODAS-LAUNCHER-Setup.exe
+            dist/MELIODAS-LAUNCHER-Windows.zip
+          generate_release_notes: true
