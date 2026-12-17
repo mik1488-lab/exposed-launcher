@@ -1,20 +1,25 @@
-
 import sys
 from pathlib import Path
 
-from PySide6.QtWidgets import (
-    QApplication, QMainWindow, QWidget, QLabel,
-    QPushButton, QComboBox, QLineEdit,
-    QVBoxLayout, QHBoxLayout, QFrame
-)
 from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from launcher.integrity import ExposedGuard
 from launcher.minecraft import MinecraftLauncher
 
 
 class ExposedLauncher(QMainWindow):
-
     def __init__(self):
         super().__init__()
 
@@ -111,7 +116,7 @@ class ExposedLauncher(QMainWindow):
         self.account_type = QComboBox()
         self.account_type.addItems([
             "Офлайн-аккаунт",
-            "Лицензионный аккаунт Microsoft"
+            "Лицензионный аккаунт Microsoft",
         ])
         form.addWidget(self.account_type)
 
@@ -135,7 +140,7 @@ class ExposedLauncher(QMainWindow):
             "1.20.4",
             "1.21.1",
             "1.21.4",
-            "1.21.11"
+            "1.21.11",
         ])
         form.addWidget(self.version)
 
@@ -146,16 +151,12 @@ class ExposedLauncher(QMainWindow):
             "Vanilla",
             "Fabric",
             "Forge",
-            "NeoForge"
+            "NeoForge",
         ])
         form.addWidget(self.loader)
 
-        self.guard = QLabel(
-            "EXPOSED GUARD: ОЖИДАЕТ ПРОВЕРКИ"
-        )
-        self.guard.setStyleSheet(
-            "color: #fbbf24; font-weight: bold;"
-        )
+        self.guard = QLabel("EXPOSED GUARD: ОЖИДАЕТ ПРОВЕРКИ")
+        self.guard.setStyleSheet("color: #fbbf24; font-weight: bold;")
         form.addWidget(self.guard)
 
         layout.addWidget(panel)
@@ -167,90 +168,84 @@ class ExposedLauncher(QMainWindow):
 
         footer.addWidget(self.status)
         footer.addStretch()
-
         layout.addLayout(footer)
 
         self.play = QPushButton("ИГРАТЬ")
         self.play.setObjectName("play")
         self.play.clicked.connect(self.start_game)
-
         layout.addWidget(self.play)
 
-    
-def start_game(self):
-    nickname = self.nickname.text().strip()
+    def start_game(self):
+        nickname = self.nickname.text().strip()
 
-    if not nickname:
-        self.status.setText("Введите ник игрока!")
-        return
+        if not nickname:
+            self.status.setText("Введите ник игрока!")
+            return
 
-    account = self.account_type.currentText()
+        account = self.account_type.currentText()
+        if account == "Лицензионный аккаунт Microsoft":
+            self.status.setText(
+                "Microsoft-авторизация пока не подключена."
+            )
+            return
 
-    if account == "Лицензионный аккаунт Microsoft":
-        self.status.setText(
-            "Microsoft-авторизация пока не подключена."
-        )
-        return
+        if self.loader.currentText() != "Vanilla":
+            self.status.setText(
+                "Этот загрузчик пока не подключён."
+            )
+            return
 
-    if self.loader.currentText() != "Vanilla":
-        self.status.setText(
-            "Этот загрузчик пока не подключён."
-        )
-        return
+        base_dir = Path(__file__).resolve().parent
+        game_dir = base_dir / "game"
+        mods_dir = game_dir / "mods"
+        manifest = base_dir / "config" / "approved_mods.json"
 
-    base_dir = Path(__file__).resolve().parent
-    game_dir = base_dir / "game"
-    mods_dir = game_dir / "mods"
-    manifest = base_dir / "config" / "approved_mods.json"
+        self.play.setEnabled(False)
 
-    self.play.setEnabled(False)
+        try:
+            guard = ExposedGuard(manifest)
 
-    try:
-        guard = ExposedGuard(manifest)
+            if mods_dir.exists():
+                for mod in sorted(mods_dir.iterdir()):
+                    if mod.is_dir():
+                        continue
 
-        if mods_dir.exists():
-            for mod in sorted(mods_dir.iterdir()):
-                if mod.is_dir():
-                    continue
+                    result = guard.check_mod(mod)
+                    if result != "APPROVED":
+                        self.guard.setText(f"EXPOSED GUARD: {result}")
+                        self.status.setText(
+                            f"Заблокирован файл: {mod.name}"
+                        )
+                        return
 
-                result = guard.check_mod(mod)
+            self.guard.setText("EXPOSED GUARD: OK")
 
-                if result != "APPROVED":
-                    self.guard.setText(
-                        f"EXPOSED GUARD: {result}"
-                    )
-                    self.status.setText(
-                        f"Заблокирован файл: {mod.name}"
-                    )
-                    return
+            version = self.version.currentText()
+            self.status.setText(f"Установка Minecraft {version}...")
+            QApplication.processEvents()
 
-        self.guard.setText("EXPOSED GUARD: OK")
+            launcher = MinecraftLauncher(game_dir)
+            launcher.install(version)
 
-        version = self.version.currentText()
+            self.status.setText(f"Запуск Minecraft {version}...")
+            QApplication.processEvents()
 
-        self.status.setText(
-            f"Установка Minecraft {version}..."
-        )
+            launcher.launch_offline(version, nickname)
+            self.status.setText(f"Minecraft {version} запускается!")
 
-        QApplication.processEvents()
+        except Exception as error:
+            self.status.setText(f"Ошибка: {error}")
 
-        launcher = MinecraftLauncher(game_dir)
-        launcher.install(version)
+        finally:
+            self.play.setEnabled(True)
 
-        self.status.setText(
-            f"Запуск Minecraft {version}..."
-        )
 
-        QApplication.processEvents()
+def main():
+    app = QApplication(sys.argv)
+    window = ExposedLauncher()
+    window.show()
+    return app.exec()
 
-        launcher.launch_offline(version, nickname)
 
-        self.status.setText(
-            f"Minecraft {version} запускается!"
-        )
-
-    except Exception as error:
-        self.status.setText(f"Ошибка: {error}")
-
-    finally:
-        self.play.setEnabled(True)
+if __name__ == "__main__":
+    raise SystemExit(main())
