@@ -12,7 +12,7 @@ from launcher.accounts import get_saved_account, load_accounts, microsoft_login
 from launcher.folder_lock import FolderLock
 from launcher.integrity import MeliodasShield
 from launcher.minecraft import MinecraftLauncher
-from launcher.versions import discover_installed_versions, get_versions
+from launcher.versions import discover_installed_versions, get_versions, verify_official_installation
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -295,6 +295,8 @@ class MeliodasLauncher(QMainWindow):
                 self.status.setText(f"Установка официальной версии {version}...")
                 QApplication.processEvents()
                 launcher.install(version)
+
+            verify_official_installation(GAME_DIR, version)
 
             if self.account_type.currentText().startswith("Microsoft"):
                 account_id = self.accounts.currentData()
