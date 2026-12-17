@@ -1,44 +1,38 @@
-# EXPOSED LAUNCHER
+# MELIODAS LAUNCHER
 
 Windows Minecraft launcher built with Python, PySide6 and minecraft-launcher-lib.
 
 ## Features
 
-- Offline profile launch using a nickname.
+- Meliodas Folder Lock: a launcher password gate before managing or launching installed versions.
+- Official Minecraft release list loaded from Mojang's version manifest.
+- Custom profiles and snapshots are not shown or launched by the version picker.
+- Meliodas Shield: SHA-256 mod allowlist; unknown or blocked JARs stop launch.
 - Microsoft account sign-in for accounts that own Minecraft.
-- Refresh tokens stored in the operating system credential store through `keyring`.
-- Installed Minecraft profiles discovered from `game/versions/<profile>/<profile>.json`.
-- SHA-256 mod policy: approved, blocked, or unreviewed JAR files.
+- Offline nickname mode for local single-player use.
+- Microsoft refresh tokens stored in the operating system credential store through `keyring`.
+
+## Folder Lock
+
+On first launch, create a password of at least 8 characters. The launcher stores a salted PBKDF2-HMAC-SHA256 verifier, not the plaintext password. You must unlock the versions area in the launcher before starting or installing a game version.
+
+**Security limitation:** this is an application-level access gate, not filesystem encryption or a Windows folder password. Someone with direct access to the Windows account and game files can bypass the launcher UI. It does not make local files tamper-proof.
+
+## Version policy
+
+The version picker is populated only from Mojang's official release manifest. The launcher ignores custom profile folders and snapshots. Versions are installed through minecraft-launcher-lib. This first version does not provide mod-loader profiles such as Fabric or Forge.
 
 ## Mod verification
 
-Put mods in `game/mods`. Before launching, each JAR is checked against `config/approved_mods.json`.
-Use the launcher buttons to add a JAR to the approved or blocked list. The policy follows the file's SHA-256 hash, so replacing or modifying a JAR makes it unreviewed again. Unreviewed and blocked files stop launch.
+Place JAR mods in `game/mods`. Each file is checked by SHA-256 against `config/approved_mods.json`. Unknown files are rejected by default. Users cannot approve arbitrary mods from the UI; trusted hashes must be included in a developer-controlled catalog. The initial catalog is empty, so any mod JAR is rejected until a trusted catalog is shipped.
 
-This is a local integrity allow/deny list, not an antivirus or a guarantee that an approved mod is safe.
+This is a local launcher check, not server-side anti-cheat. A user who controls their computer can modify the launcher or game files; a multiplayer server needs its own server-side anti-cheat and validation.
 
-## Custom versions
+## Accounts
 
-Copy a complete Minecraft profile into `game/versions` with this structure:
-
-```text
-game/
-  versions/
-    my-profile/
-      my-profile.json
-      my-profile.jar
-```
-
-The profile JSON must have an `id` equal to the folder name and valid Minecraft version metadata. Compatible mod-loader profiles may also be discovered.
-
-## Microsoft account setup
-
-1. Register a desktop application in Microsoft Entra/Azure and configure the public-client / desktop redirect URI `http://localhost:8765/callback`.
-2. Copy the application's Client ID.
-3. Paste it into `client_id` in `config/microsoft.json`. Keep the redirect URI identical to the one registered in the application.
-4. Choose Microsoft account in the launcher, click Add Microsoft, sign in in the browser, then paste the final redirected URL into the dialog.
-
-Microsoft sign-in requires a valid application registration and Microsoft's Minecraft API permission. Accounts without Minecraft ownership cannot launch Java Edition.
+- Microsoft mode requires a valid Microsoft application registration and Minecraft ownership.
+- Configure the Client ID in `config/microsoft.json` and use the registered redirect URI.
+- Offline mode is intended for local single-player; it does not authenticate the user to online-mode servers.
 
 ## Development
 
@@ -48,4 +42,4 @@ python main.py
 python -m unittest discover -s tests -v
 ```
 
-The launcher still needs testing in a real Windows desktop session before distribution.
+Test in a Windows desktop session before distributing the executable.
