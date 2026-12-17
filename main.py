@@ -4,23 +4,15 @@ from pathlib import Path
 
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication,
-    QComboBox,
-    QFileDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMainWindow,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
+    QApplication, QComboBox, QFrame, QInputDialog, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPushButton, QVBoxLayout, QWidget,
 )
 
 from launcher.accounts import get_saved_account, load_accounts, microsoft_login
-from launcher.integrity import ExposedGuard
+from launcher.folder_lock import FolderLock
+from launcher.integrity import MeliodasShield
 from launcher.minecraft import MinecraftLauncher
-from launcher.versions import discover_installed_versions
+from launcher.versions import discover_installed_versions, get_versions
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -28,49 +20,26 @@ GAME_DIR = BASE_DIR / "game"
 CONFIG_DIR = BASE_DIR / "config"
 MOD_MANIFEST = CONFIG_DIR / "approved_mods.json"
 MICROSOFT_CONFIG = CONFIG_DIR / "microsoft.json"
+FOLDER_LOCK_CONFIG = CONFIG_DIR / "folder_lock.json"
 
 
-class ExposedLauncher(QMainWindow):
+class MeliodasLauncher(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("EXPOSED LAUNCHER")
-        self.resize(1050, 760)
-        self.setMinimumSize(850, 650)
+        self.setWindowTitle("MELIODAS LAUNCHER")
+        self.resize(1000, 720)
+        self.setMinimumSize(820, 620)
+        self.folder_lock = FolderLock(FOLDER_LOCK_CONFIG)
+        self.versions_unlocked = False
+        self.official_versions = []
 
         self.setStyleSheet("""
-            QMainWindow, QWidget {
-                background-color: #101018;
-                color: white;
-                font-family: Segoe UI;
-            }
-            QLabel#logo {
-                color: #a855f7;
-                font-size: 34px;
-                font-weight: bold;
-            }
+            QMainWindow, QWidget { background-color: #101018; color: white; font-family: Segoe UI; }
+            QLabel#logo { color: #a855f7; font-size: 34px; font-weight: bold; }
             QLabel#subtitle { color: #9999aa; font-size: 13px; }
-            QFrame#panel {
-                background-color: #191925;
-                border: 1px solid #343044;
-                border-radius: 14px;
-            }
-            QComboBox, QLineEdit {
-                background: #242435;
-                border: 1px solid #51416c;
-                border-radius: 8px;
-                padding: 10px;
-                color: white;
-                min-height: 20px;
-            }
-            QPushButton {
-                background: #7c3aed;
-                border: none;
-                border-radius: 9px;
-                padding: 10px;
-                color: white;
-                font-size: 13px;
-                font-weight: bold;
-            }
+            QFrame#panel { background-color: #191925; border: 1px solid #343044; border-radius: 14px; }
+            QComboBox, QLineEdit { background: #242435; border: 1px solid #51416c; border-radius: 8px; padding: 10px; color: white; min-height: 20px; }
+            QPushButton { background: #7c3aed; border: none; border-radius: 9px; padding: 10px; color: white; font-size: 13px; font-weight: bold; }
             QPushButton:hover { background: #9333ea; }
             QPushButton:disabled { background: #444055; }
             QPushButton#play { font-size: 19px; padding: 16px; }
@@ -82,7 +51,7 @@ class ExposedLauncher(QMainWindow):
         layout.setContentsMargins(30, 24, 30, 24)
         layout.setSpacing(13)
 
-        logo = QLabel("EXPOSED")
+        logo = QLabel("MELIODAS")
         logo.setObjectName("logo")
         subtitle = QLabel("MINECRAFT LAUNCHER")
         subtitle.setObjectName("subtitle")
@@ -94,61 +63,52 @@ class ExposedLauncher(QMainWindow):
         form = QVBoxLayout(panel)
         form.setContentsMargins(22, 20, 22, 20)
         form.setSpacing(10)
-
         heading = QLabel("Настройки игры")
         heading.setFont(QFont("Segoe UI", 16, QFont.Weight.Bold))
         form.addWidget(heading)
 
         form.addWidget(QLabel("Тип аккаунта"))
         self.account_type = QComboBox()
-        self.account_type.addItems(["Офлайн-аккаунт", "Microsoft (лицензия)"])
+        self.account_type.addItems(["Офлайн-аккаунт (одиночная игра)", "Microsoft (лицензия)"])
         self.account_type.currentTextChanged.connect(self.on_account_type_changed)
         form.addWidget(self.account_type)
 
-        self.nickname_label = QLabel("Ник игрока")
-        form.addWidget(self.nickname_label)
+        form.addWidget(QLabel("Ник игрока"))
         self.nickname = QLineEdit()
         self.nickname.setPlaceholderText("3–16 символов: латиница, цифры, _")
         form.addWidget(self.nickname)
 
-        accounts_row = QHBoxLayout()
         self.accounts = QComboBox()
-        accounts_row.addWidget(self.accounts, 1)
         self.login_button = QPushButton("Добавить Microsoft")
         self.login_button.clicked.connect(self.add_microsoft_account)
-        accounts_row.addWidget(self.login_button)
-        form.addLayout(accounts_row)
+        form.addWidget(self.accounts)
+        form.addWidget(self.login_button)
 
-        form.addWidget(QLabel("Версия / профиль из game/versions"))
-        versions_row = QHBoxLayout()
+        form.addWidget(QLabel("Официальная версия Minecraft"))
         self.version = QComboBox()
-        self.version.setEditable(True)
-        versions_row.addWidget(self.version, 1)
-        refresh_versions = QPushButton("Обновить")
-        refresh_versions.clicked.connect(self.refresh_versions)
-        versions_row.addWidget(refresh_versions)
-        form.addLayout(versions_row)
+        self.version.setEditable(False)
+        form.addWidget(self.version)
 
-        form.addWidget(QLabel("Загрузчик определяется выбранным профилем версии."))
-        self.guard = QLabel("EXPOSED GUARD: ОЖИДАЕТ ПРОВЕРКИ")
+        self.refresh_versions_button = QPushButton("Обновить список официальных версий")
+        self.refresh_versions_button.clicked.connect(self.refresh_versions)
+        form.addWidget(self.refresh_versions_button)
+
+        self.lock_status = QLabel("MELIODAS FOLDER LOCK: ЗАБЛОКИРОВАНО")
+        self.lock_status.setStyleSheet("color: #fbbf24; font-weight: bold;")
+        form.addWidget(self.lock_status)
+        self.unlock_button = QPushButton("Разблокировать папку versions")
+        self.unlock_button.clicked.connect(self.unlock_versions)
+        form.addWidget(self.unlock_button)
+
+        self.guard = QLabel("MELIODAS SHIELD: ОЖИДАЕТ ПРОВЕРКИ")
         self.guard.setStyleSheet("color: #fbbf24; font-weight: bold;")
         form.addWidget(self.guard)
-
-        mods_row = QHBoxLayout()
         scan_button = QPushButton("Проверить моды")
         scan_button.clicked.connect(self.scan_mods)
-        mods_row.addWidget(scan_button)
-        approve_button = QPushButton("Разрешить мод (.jar)")
-        approve_button.clicked.connect(lambda: self.add_mod_to_policy("approved"))
-        block_button = QPushButton("Запретить мод (.jar)")
-        block_button.clicked.connect(lambda: self.add_mod_to_policy("blocked"))
-        mods_row.addWidget(approve_button)
-        mods_row.addWidget(block_button)
-        form.addLayout(mods_row)
+        form.addWidget(scan_button)
 
         layout.addWidget(panel)
-
-        self.status = QLabel("Готов к запуску")
+        self.status = QLabel("Добро пожаловать в Meliodas Launcher")
         self.status.setStyleSheet("color: #a78bfa;")
         layout.addWidget(self.status)
 
@@ -158,8 +118,66 @@ class ExposedLauncher(QMainWindow):
         layout.addWidget(self.play)
 
         self.refresh_accounts()
-        self.refresh_versions()
         self.on_account_type_changed(self.account_type.currentText())
+        self.refresh_versions()
+        self.ensure_folder_password()
+
+    def ensure_folder_password(self):
+        if self.folder_lock.is_configured():
+            self.status.setText("Папка versions защищена паролем. Разблокируйте её для запуска.")
+            return
+        password, ok = QInputDialog.getText(
+            self, "Создать пароль Folder Lock",
+            "Придумайте пароль для папки versions (минимум 8 символов):",
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok:
+            self.status.setText("Folder Lock не настроен. Версии заблокированы.")
+            return
+        confirm, confirmed = QInputDialog.getText(
+            self, "Подтвердите пароль", "Повторите пароль:",
+            QLineEdit.EchoMode.Password,
+        )
+        if not confirmed or password != confirm:
+            QMessageBox.warning(self, "Meliodas Folder Lock", "Пароли не совпали. Попробуйте разблокировать папку позже.")
+            return
+        try:
+            self.folder_lock.set_password(password)
+            self.versions_unlocked = True
+            self.set_folder_lock_status(True)
+        except Exception as error:
+            QMessageBox.critical(self, "Ошибка Folder Lock", str(error))
+
+    def set_folder_lock_status(self, unlocked):
+        self.versions_unlocked = unlocked
+        if unlocked:
+            self.lock_status.setText("MELIODAS FOLDER LOCK: РАЗБЛОКИРОВАНО")
+            self.lock_status.setStyleSheet("color: #4ade80; font-weight: bold;")
+            self.unlock_button.setText("Заблокировать папку versions")
+        else:
+            self.lock_status.setText("MELIODAS FOLDER LOCK: ЗАБЛОКИРОВАНО")
+            self.lock_status.setStyleSheet("color: #fbbf24; font-weight: bold;")
+            self.unlock_button.setText("Разблокировать папку versions")
+
+    def unlock_versions(self):
+        if self.versions_unlocked:
+            self.set_folder_lock_status(False)
+            self.status.setText("Доступ к управлению версиями заблокирован в лаунчере.")
+            return
+        if not self.folder_lock.is_configured():
+            self.ensure_folder_password()
+            return
+        password, ok = QInputDialog.getText(
+            self, "Meliodas Folder Lock", "Введите пароль:",
+            QLineEdit.EchoMode.Password,
+        )
+        if not ok:
+            return
+        if self.folder_lock.verify(password):
+            self.set_folder_lock_status(True)
+            self.status.setText("Папка versions разблокирована в лаунчере.")
+        else:
+            QMessageBox.warning(self, "Meliodas Folder Lock", "Неверный пароль.")
 
     def read_microsoft_config(self):
         if not MICROSOFT_CONFIG.exists():
@@ -168,9 +186,7 @@ class ExposedLauncher(QMainWindow):
         client_id = str(data.get("client_id", "")).strip()
         redirect_uri = str(data.get("redirect_uri", "http://localhost:8765/callback")).strip()
         if not client_id:
-            raise ValueError(
-                "Для Microsoft-входа добавьте Client ID в config/microsoft.json."
-            )
+            raise ValueError("Для Microsoft-входа добавьте Client ID в config/microsoft.json.")
         return client_id, redirect_uri
 
     def refresh_accounts(self):
@@ -178,32 +194,39 @@ class ExposedLauncher(QMainWindow):
         try:
             for account in load_accounts():
                 self.accounts.addItem(
-                    f'{account.get("name", "Microsoft")} (Microsoft)',
-                    account.get("id"),
+                    f'{account.get("name", "Microsoft")} (Microsoft)', account.get("id")
                 )
         except Exception as error:
             self.status.setText(f"Ошибка списка аккаунтов: {error}")
 
     def refresh_versions(self):
-        current = self.version.currentText().strip()
         self.version.clear()
-        installed = discover_installed_versions(GAME_DIR)
-        for item in installed:
-            self.version.addItem(item["id"])
-        if not installed:
-            self.version.addItem("1.21.11")
-        if current:
-            index = self.version.findText(current)
-            if index >= 0:
-                self.version.setCurrentIndex(index)
-            else:
-                self.version.setEditText(current)
-        self.status.setText(f"Найдено профилей: {len(installed)}")
+        self.version.addItem("Загрузка официальных версий...")
+        self.version.setEnabled(False)
+        QApplication.processEvents()
+        try:
+            self.official_versions = get_versions()
+            self.version.clear()
+            for version_id in self.official_versions:
+                self.version.addItem(version_id)
+            if not self.official_versions:
+                raise ValueError("Mojang не вернул список релизов.")
+            preferred = self.version.findText("1.21.11")
+            if preferred >= 0:
+                self.version.setCurrentIndex(preferred)
+            self.version.setEnabled(True)
+            installed = discover_installed_versions(GAME_DIR, self.official_versions)
+            self.status.setText(
+                f"Официальных релизов: {len(self.official_versions)} · Установлено: {len(installed)}"
+            )
+        except Exception as error:
+            self.version.clear()
+            self.version.setEnabled(False)
+            self.status.setText(f"Не удалось получить официальный список Mojang: {error}")
 
     def on_account_type_changed(self, account_type):
         microsoft = account_type.startswith("Microsoft")
         self.nickname.setEnabled(not microsoft)
-        self.nickname_label.setEnabled(not microsoft)
         self.accounts.setEnabled(microsoft)
         self.login_button.setEnabled(microsoft)
 
@@ -223,62 +246,50 @@ class ExposedLauncher(QMainWindow):
 
     def scan_mods(self):
         try:
-            results = ExposedGuard(MOD_MANIFEST).scan_mods(GAME_DIR / "mods")
+            results = MeliodasShield(MOD_MANIFEST).scan_mods(GAME_DIR / "mods")
             approved = sum(state == "APPROVED" for _, state in results)
-            blocked = sum(state == "BLOCKED" for _, state in results)
-            unknown = sum(state == "UNREVIEWED" for _, state in results)
-            if blocked or unknown:
-                self.guard.setText("EXPOSED GUARD: ПРОВЕРКА НЕ ПРОЙДЕНА")
+            rejected = [(path, state) for path, state in results if state != "APPROVED"]
+            if rejected:
+                self.guard.setText("MELIODAS SHIELD: ПРОВЕРКА НЕ ПРОЙДЕНА")
                 self.status.setText(
-                    f"Моды: {approved} разрешено, {blocked} запрещено, "
-                    f"{unknown} не проверено."
+                    f"Моды: {approved} из {len(results)} доверены; "
+                    f"{len(rejected)} не разрешены или запрещены."
                 )
             else:
-                self.guard.setText("EXPOSED GUARD: OK")
+                self.guard.setText("MELIODAS SHIELD: OK")
                 self.status.setText(f"Проверено модов: {approved}.")
         except Exception as error:
-            self.guard.setText("EXPOSED GUARD: ОШИБКА")
+            self.guard.setText("MELIODAS SHIELD: ОШИБКА")
             self.status.setText(f"Ошибка проверки: {error}")
 
-    def add_mod_to_policy(self, status):
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Выберите JAR-мод", str(GAME_DIR / "mods"), "Minecraft mods (*.jar)"
-        )
-        if not path:
-            return
-        try:
-            guard = ExposedGuard(MOD_MANIFEST)
-            digest = guard.add_mod(path, status)
-            label = "разрешён" if status == "approved" else "запрещён"
-            self.guard.setText(f"EXPOSED GUARD: мод {label}")
-            self.status.setText(f"{Path(path).name}: SHA-256 {digest[:12]}…")
-        except Exception as error:
-            self.status.setText(f"Ошибка списка модов: {error}")
-
     def start_game(self):
+        if not self.versions_unlocked:
+            QMessageBox.information(
+                self, "Meliodas Folder Lock",
+                "Сначала разблокируйте папку versions паролем.",
+            )
+            return
         version = self.version.currentText().strip()
-        if not version:
-            self.status.setText("Выберите версию Minecraft.")
+        if not version or version not in self.official_versions:
+            self.status.setText("Можно запускать только версии из официального списка Mojang.")
             return
 
         self.play.setEnabled(False)
         try:
-            guard = ExposedGuard(MOD_MANIFEST)
-            results = guard.scan_mods(GAME_DIR / "mods")
+            results = MeliodasShield(MOD_MANIFEST).scan_mods(GAME_DIR / "mods")
             rejected = [(path, state) for path, state in results if state != "APPROVED"]
             if rejected:
                 path, state = rejected[0]
-                self.guard.setText(f"EXPOSED GUARD: {state}")
+                self.guard.setText(f"MELIODAS SHIELD: {state}")
                 self.status.setText(
-                    f"Запуск остановлен: {path.name} — добавьте его в разрешённые "
-                    "или удалите из mods."
+                    f"Запуск остановлен: {path.name} — мод не входит в доверенный каталог."
                 )
                 return
 
-            self.guard.setText(f"EXPOSED GUARD: OK ({len(results)} модов)")
+            self.guard.setText(f"MELIODAS SHIELD: OK ({len(results)} модов)")
             launcher = MinecraftLauncher(GAME_DIR)
             installed_ids = {
-                item["id"] for item in discover_installed_versions(GAME_DIR)
+                item["id"] for item in discover_installed_versions(GAME_DIR, self.official_versions)
             }
             if version not in installed_ids:
                 self.status.setText(f"Установка официальной версии {version}...")
@@ -297,7 +308,6 @@ class ExposedLauncher(QMainWindow):
                 nickname = launcher.validate_offline_username(self.nickname.text())
                 self.status.setText(f"Запуск {version} для {nickname}...")
                 launcher.launch_offline(version, nickname)
-
             self.status.setText(f"Minecraft {version} запускается!")
         except Exception as error:
             self.status.setText(f"Ошибка: {error}")
@@ -307,7 +317,7 @@ class ExposedLauncher(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    window = ExposedLauncher()
+    window = MeliodasLauncher()
     window.show()
     return app.exec()
 
